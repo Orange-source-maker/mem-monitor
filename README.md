@@ -65,7 +65,19 @@ Android 7 之后系统不让普通应用随意读取进程的内存，这是系�
 
 推送代码后 GitHub Actions 自动构建并发布到 Releases
 
-本地构建用 Android Studio 打开即可（JDK 17，AGP 8.5.2 / Kotlin 1.9.24 / Gradle 8.7）。
+### 发版规矩
+
+每次 push 到 `main` 都会自动构建并**立刻发一个 Release**，tag 为 `v<版本号>-b<构建号>`（构建号是 Actions 的运行序号）。
+
+所以**改代码前先把 `app/build.gradle.kts` 里的 `versionCode` +1、`versionName` 同步改掉**，再一起推。否则同一个版本号会攒出好几个 tag（比如 v1.3-b5、v1.3-b6），用户在「应用信息」里看不出区别，也没法判断自己装的是哪一版。
+
+| 字段 | 规则 |
+|---|---|
+| `versionCode` | 整数，每次发版必须 +1（系统靠它判断能不能覆盖升级） |
+| `versionName` | 给人看的，修 bug 升末位（1.3 → 1.3.1），加功能升中位（1.3 → 1.4） |
+
+本地构建用 Android Studio 打开即可（JDK 17，AGP 8.5.2 / Kotlin 1.9.24 / Gradle 8.7），
+也可以用仓库自带的 `./gradlew assembleRelease`（首次会自动下载 Gradle 8.7 发行包）。
 
 ```
 app/src/main/java/com/memmonitor/

@@ -1,0 +1,27 @@
+# Gradle
+.gradle/
+build/
+
+# 本地配置（含本机 SDK 路径，不进仓库）
+local.properties
+
+# IDE
+.idea/
+*.iml
+
+# 构建产物
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.hprof
+
+# 系统垃圾文件
+.DS_Store
+Thumbs.db
+
+# 说明：app/keystore/release.keystore 是**有意公开**的固定签名库，
+# 目的是让所有构建签名一致、用户可覆盖升级。不要把它加进忽略列表。
