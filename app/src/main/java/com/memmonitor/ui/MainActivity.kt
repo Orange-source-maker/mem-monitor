@@ -54,11 +54,16 @@ class MainActivity : AppCompatActivity() {
 
     private val adapter = RankingAdapter()
 
+    /** 程序化拨动「悬浮窗显示」开关时置真，避免回调把刚关掉的窗口又开回来 */
+    private var suppressFloatingCallback = false
+
     private val sampleReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 MonitorService.ACTION_SAMPLE -> renderSample()
                 MonitorService.ACTION_RANKING -> renderRankingBroadcast(intent)
+                FloatingWindow.ACTION_FLOATING_CHANGED ->
+                    syncFloatingSwitch(intent.getBooleanExtra(FloatingWindow.EXTRA_FLOATING_ENABLED, false))
             }
         }
     }
@@ -155,6 +160,7 @@ class MainActivity : AppCompatActivity() {
 
         swFloating.isChecked = Prefs.floatingEnabled(this)
         swFloating.setOnCheckedChangeListener { _, checked ->
+            if (suppressFloatingCallback) return@setOnCheckedChangeListener
             if (checked) {
                 if (!FloatingWindow.hasPermission(this)) {
                     toast("请先授予「显示在其他应用上层」权限")
@@ -276,6 +282,14 @@ class MainActivity : AppCompatActivity() {
         btnToggle.text = if (MonitorService.running) getString(R.string.btn_stop) else getString(R.string.btn_start)
     }
 
+    /** 把「悬浮窗显示」开关拨到真实状态；用 suppress 标记避免回调又把窗口开关一遍 */
+    private fun syncFloatingSwitch(enabled: Boolean) {
+        if (swFloating.isChecked == enabled) return
+        suppressFloatingCallback = true
+        swFloating.isChecked = enabled
+        suppressFloatingCallback = false
+    }
+
     private fun ensureNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -290,6 +304,7 @@ class MainActivity : AppCompatActivity() {
         val filter = IntentFilter().apply {
             addAction(MonitorService.ACTION_SAMPLE)
             addAction(MonitorService.ACTION_RANKING)
+            addAction(FloatingWindow.ACTION_FLOATING_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(sampleReceiver, filter, RECEIVER_NOT_EXPORTED)
@@ -298,6 +313,8 @@ class MainActivity : AppCompatActivity() {
         }
         renderSample()
         renderShizukuState(AppMemRepository.status())
+        // 回到前台时把开关拨回真实状态（悬浮窗可能在别处被关掉）
+        syncFloatingSwitch(Prefs.floatingEnabled(this))
         // 若设置了悬浮窗且服务在跑，确保悬浮窗恢复
         if (Prefs.floatingEnabled(this) && MonitorService.running) FloatingWindow.show(this)
     }
