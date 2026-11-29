@@ -5,7 +5,10 @@ import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * 各应用内存占用排行（PSS）。
@@ -15,6 +18,12 @@ import java.util.concurrent.TimeUnit
  * Shizuku 未安装/未激活/未授权时返回 null，由 UI 显示降级引导，绝不编造数据。
  */
 object AppMemRepository {
+
+    /** 单次 dumpsys 采样的总时限（秒）：读输出 + 进程退出都算在里面 */
+    private const val CMD_TIMEOUT_SEC = 15L
+
+    /** 输出读完后，等进程退出的收尾时限（秒） */
+    private const val EXIT_WAIT_SEC = 3L
 
     data class AppMem(
         val processName: String,
@@ -106,23 +115,57 @@ object AppMemRepository {
                 "无法通过 Shizuku 执行命令（${e.javaClass.simpleName}）。请确认 Shizuku 已激活且版本 ≥ 11。", e
             )
         }
-        val sb = StringBuilder()
-        BufferedReader(InputStreamReader(process.inputStream)).use { reader ->
-            reader.forEachLine { sb.append(it).append('\n') }
+        // 读 stdout 会一直阻塞到进程关闭输出（也就是退出）。原来「先读干净、读完再判超时」
+        // 的写法等于没有超时：卡住时根本走不到判断那一行，而且 withContext(Dispatchers.IO)
+        // 打断不了阻塞 IO，协程取消也进不来，结果就是排行循环永久停更且毫无提示。
+        // 现在把读放到单线程池，用 Future.get(timeout) 给「读 + 退出」兜一个总时限。
+        val threadPool = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "shizuku-dumpsys-reader").apply { isDaemon = true }
         }
-        // ShizukuRemoteProcess 提供 waitForTimeout（官方源码核实）；
-        // 标准 Process.waitFor(timeout) 需 API 26+，此处用反射优先走 Shizuku 自带方法。
-        val finished = try {
-            val m = process.javaClass.getMethod("waitForTimeout", Long::class.javaPrimitiveType, TimeUnit::class.java)
-            m.invoke(process, 15L, TimeUnit.SECONDS) as Boolean
-        } catch (_: Exception) {
-            process.waitFor() == 0
+        try {
+            val sb = StringBuilder()
+            val readTask = java.util.concurrent.Callable {
+                BufferedReader(InputStreamReader(process.inputStream)).use { rd ->
+                    rd.forEachLine { sb.append(it).append('\n') }
+                }
+            }
+            val readFuture = threadPool.submit(readTask)
+            try {
+                readFuture.get(CMD_TIMEOUT_SEC, TimeUnit.SECONDS)
+            } catch (_: TimeoutException) {
+                process.destroy()
+                readFuture.cancel(true)
+                throw IllegalStateException("dumpsys 超时（${CMD_TIMEOUT_SEC} 秒未返回），已终止本次采样")
+            } catch (e: ExecutionException) {
+                process.destroy()
+                throw IllegalStateException("读取 dumpsys 输出失败：${e.cause?.message ?: e.message}", e)
+            } catch (_: InterruptedException) {
+                process.destroy()
+                Thread.currentThread().interrupt()
+                throw IllegalStateException("dumpsys 采样被中断")
+            }
+            // 输出读到 EOF 基本等于进程已退出；再等一个短时限收尾，拿不到就强制清理。
+            if (!waitForExit(process, EXIT_WAIT_SEC)) {
+                process.destroy()
+            }
+            return sb.toString()
+        } finally {
+            threadPool.shutdownNow()
         }
-        if (!finished) {
-            process.destroy()
-            throw IllegalStateException("dumpsys 执行超时")
-        }
-        return sb.toString()
+    }
+
+    /**
+     * 等进程退出。
+     * ShizukuRemoteProcess 提供 waitForTimeout（官方源码核实）；反射优先走 Shizuku 自带方法，
+     * 拿不到就退回标准 Process.waitFor(timeout)（API 26+，本项目 minSdk 26）。
+     */
+    private fun waitForExit(process: java.lang.Process, seconds: Long): Boolean = try {
+        val m = process.javaClass.getMethod(
+            "waitForTimeout", Long::class.javaPrimitiveType, TimeUnit::class.java
+        )
+        m.invoke(process, seconds, TimeUnit.SECONDS) as Boolean
+    } catch (_: Exception) {
+        process.waitFor(seconds, TimeUnit.SECONDS)
     }
 
     /**
