@@ -14,6 +14,33 @@ jobs:
     steps:
       - name: 检出代码
         uses: actions/checkout@v4
+        with:
+          # 需要完整历史：下面的 versionCode 校验要读上一个 Release tag 里的 build.gradle.kts
+          fetch-depth: 0
+
+      - name: 校验 versionCode 必须递增
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          CUR=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -1)
+          PREV_TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [ -z "${PREV_TAG:-}" ]; then
+            echo "没有历史 Release，跳过 versionCode 校验"
+            exit 0
+          fi
+          PREV=$(git show "${PREV_TAG}:app/build.gradle.kts" 2>/dev/null \
+            | sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' | head -1)
+          if [ -z "${PREV:-}" ]; then
+            echo "::warning::读不到 ${PREV_TAG} 里的 versionCode，跳过校验"
+            exit 0
+          fi
+          echo "当前 versionCode=${CUR}；上一个 Release（${PREV_TAG}）是 ${PREV}"
+          if [ "${CUR}" -le "${PREV}" ]; then
+            echo "::error::versionCode 没有递增（${PREV} → ${CUR}）。请先改 app/build.gradle.kts 的 versionCode 再推，否则用户无法覆盖升级，也分不清自己装的是哪一版。"
+            exit 1
+          fi
+          echo "✓ versionCode 已递增"
 
       - name: 安装 JDK 17
         uses: actions/setup-java@v4
