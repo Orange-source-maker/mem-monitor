@@ -34,7 +34,8 @@ Android 7 之后系统不让普通应用随意读取进程的内存，这是系�
 1. 从 [Shizuku 官方 Releases](https://github.com/RikkaApps/Shizuku/releases) 下载安装
 2. 激活，二选一：
    - 安卓 11 以上：打开 Shizuku，选「通过无线调试启动」，按提示在开发者选项里开无线调试、配对
-   - 或者电脑 adb：`adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/start.sh`
+   - 或者电脑 adb：在 Shizuku 里点「通过连接电脑启动 → 查看指令」，把它给出的那条命令在电脑上执行
+     （不同版本的 Shizuku 命令不一样：早期是一个 `start.sh` 脚本，新版换成了 lib 启动器，以应用内显示的为准）
 3. 回到本 App，排行卡片点「授权」，Shizuku 弹窗点允许
 
 [提醒]非 root 方式激活的 Shizuku，手机每次重启后要重新激活。这是系统限制，不是本 App 的问题。
@@ -61,20 +62,9 @@ Android 7 之后系统不让普通应用随意读取进程的内存，这是系�
 
 ## 开发说明
 
-本项目使用 AI 辅助编写，经真机测试验证。(已测 : 小米，魅族，vivo)
+本项目使用 AI 辅助编写，经真机测试验证（已测：小米，含小米 13 / Android 16；魅族；vivo）。
 
 推送代码后 GitHub Actions 自动构建并发布到 Releases
-
-### 发版规矩
-
-每次 push 到 `main` 都会自动构建并**立刻发一个 Release**，tag 为 `v<版本号>-b<构建号>`（构建号是 Actions 的运行序号）。
-
-所以**改代码前先把 `app/build.gradle.kts` 里的 `versionCode` +1、`versionName` 同步改掉**，再一起推。否则同一个版本号会攒出好几个 tag（比如 v1.3-b5、v1.3-b6），用户在「应用信息」里看不出区别，也没法判断自己装的是哪一版。
-
-| 字段 | 规则 |
-|---|---|
-| `versionCode` | 整数，每次发版必须 +1（系统靠它判断能不能覆盖升级） |
-| `versionName` | 给人看的，修 bug 升末位（1.3 → 1.3.1），加功能升中位（1.3 → 1.4） |
 
 本地构建用 Android Studio 打开即可（JDK 17，AGP 8.5.2 / Kotlin 1.9.24 / Gradle 8.7），
 也可以用仓库自带的 `./gradlew assembleRelease`（首次会自动下载 Gradle 8.7 发行包）。
