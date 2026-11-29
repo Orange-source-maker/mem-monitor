@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MemMonitor" parent="Theme.Material3.DayNight.NoActionBar">
+    <!-- 固定深色主题：本 App 的配色（bg/text_main 等）本来就是写死的深色，
+         用 DayNight 会让 Material3 控件跟着系统浅色走——实测会出现「深色界面里弹白色
+         对话框」「spinner 的值渲染成深色看不清」。改成 Dark 后控件配色与页面一致。 -->
+    <style name="Theme.MemMonitor" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/accent</item>
         <item name="android:statusBarColor">@color/bg</item>
         <item name="android:navigationBarColor">@color/bg</item>

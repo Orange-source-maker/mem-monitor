@@ -2,18 +2,23 @@ package com.memmonitor.core
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
+import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
+import android.widget.Toast
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.memmonitor.R
 import com.memmonitor.util.Format
 import kotlin.math.abs
 
@@ -25,6 +30,12 @@ import kotlin.math.abs
  * 需要用户授予「显示在其他应用上层」权限。
  */
 object FloatingWindow {
+
+    private const val TAG = "MemMonitor/Floating"
+
+    /** 悬浮窗开关状态变化（目前只有胶囊上的「关闭」会触发）——发个包内广播让设置开关同步 */
+    const val ACTION_FLOATING_CHANGED = "com.memmonitor.FLOATING_CHANGED"
+    const val EXTRA_FLOATING_ENABLED = "floating_enabled"
 
     private var view: TextView? = null
     private var wm: WindowManager? = null
@@ -176,17 +187,30 @@ object FloatingWindow {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else
             @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
-        val dialog = AlertDialog.Builder(appCtx)
-            .setTitle("关闭悬浮窗？")
-            .setMessage("关闭后可在 App 设置中重新开启。")
-            .setPositiveButton("关闭") { _, _ ->
-                Prefs.setFloatingEnabled(appCtx, false)
-                hide(appCtx)
-            }
-            .setNegativeButton("取消", null)
-            .create()
-        dialog.window?.setType(dialogType)
-        try { dialog.show() } catch (_: Exception) {}
+        // 构建 + 显示整段都要防崩：MaterialAlertDialogBuilder 的构造函数里就会做主题检查，
+        // 原来只 catch show() 的话，这里抛出来就是直接闪退（实测过一次）。
+        try {
+            // 必须显式套上应用主题：直接用 applicationContext 时解析不到 Material3/AppCompat
+            // 的对话框样式，抛「requires your app theme to be Theme.AppCompat」。套上之后对话框
+            // 也才会跟着深色主题走（原来是白卡片）。
+            val dialogCtx = ContextThemeWrapper(appCtx, R.style.Theme_MemMonitor)
+            val dialog = MaterialAlertDialogBuilder(dialogCtx)
+                .setTitle("关闭悬浮窗？")
+                .setMessage("关闭后可在 App 设置中重新开启。")
+                .setPositiveButton("关闭") { _, _ ->
+                    Prefs.setFloatingEnabled(appCtx, false)
+                    hide(appCtx)
+                    // 通知 UI 同步开关：否则设置里的「悬浮窗显示」会一直停在开启状态
+                    notifyFloatingChanged(appCtx, false)
+                }
+                .setNegativeButton("取消", null)
+                .create()
+            dialog.window?.setType(dialogType)
+            dialog.show()
+        } catch (e: Exception) {
+            Log.e(TAG, "悬浮窗关闭确认框显示失败", e)
+            Toast.makeText(appCtx, "无法弹出关闭确认框：${e.javaClass.simpleName}", Toast.LENGTH_LONG).show()
+        }
     }
 
     fun hide(context: Context) {
@@ -217,4 +241,17 @@ object FloatingWindow {
 
     private fun dp(context: Context, v: Int): Int =
         (v * context.resources.displayMetrics.density).toInt()
+
+    /** 广播「悬浮窗开关变了」，让前台界面把开关拨到正确位置（包内广播） */
+    private fun notifyFloatingChanged(context: Context, enabled: Boolean) {
+        try {
+            context.sendBroadcast(
+                Intent(ACTION_FLOATING_CHANGED)
+                    .setPackage(context.packageName)
+                    .putExtra(EXTRA_FLOATING_ENABLED, enabled)
+            )
+        } catch (_: Exception) {
+            // 广播失败不影响悬浮窗本身的关闭
+        }
+    }
 }
